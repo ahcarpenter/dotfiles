@@ -38,35 +38,47 @@ fi
 shared="$(cd "$shared" && pwd)"
 
 # Executable bits of every kind (owner, group, other), which diff -r ignores.
+# Fails if any scan fails, so a broken inventory never reads as "no difference".
 exec_bits() {
   (
-    cd "$1"
+    cd "$1" || exit 1
     for bit in 100 010 001; do
-      find . -type f -perm -"$bit" -exec printf '%s %s\n' "$bit" {} +
+      find . -type f -perm -"$bit" -exec printf '%s %s\n' "$bit" {} + || exit 1
     done
   ) | sort
 }
 
-# A relative link that leaves the skill points somewhere else once the copy is
-# a link in the shared folder, so it must reach the same file from both places.
-outside_links_match() {
-  local src="$1" dest="$2" root f res
-  root="$(readlink -f "$dest")"
-  while IFS= read -r -d '' f; do
-    res="$(readlink -f "$dest/$f")"
-    case "$res" in
-      "$root"/*) ;;
-      *) [[ "$dest/$f" -ef "$src/$f" ]] || return 1 ;;
-    esac
-  done < <(cd "$dest" && find . -type l -print0)
+# Checks each nested link of $1 against the same path in $2. A link inside the
+# skill must resolve to the same relative path on both sides. A link that leaves
+# the skill points somewhere else once the copy is a link in the shared folder,
+# so it must reach the same object from both places.
+links_agree() {
+  local a="$1" b="$2" root_a root_b f res_a res_b
+  root_a="$(readlink -f "$a")" || return 1
+  root_b="$(readlink -f "$b")" || return 1
+  (cd "$a" && find . -type l -print0) | {
+    while IFS= read -r -d '' f; do
+      res_a="$(readlink -f "$a/$f")" || exit 1
+      res_b="$(readlink -f "$b/$f")" || exit 1
+      case "$res_a" in
+        "$root_a"/*)
+          [[ "$res_b" == "$root_b"/* && "${res_a#"$root_a"/}" == "${res_b#"$root_b"/}" ]] || exit 1 ;;
+        *)
+          [[ "$a/$f" -ef "$b/$f" ]] || exit 1 ;;
+      esac
+    done
+  }
 }
 
 # True only when $2 holds nothing $1 lacks. diff -r --no-dereference compares
-# contents and the text of nested links.
+# contents and the text of nested links; any failed check counts as different.
 identical() {
-  diff -r --no-dereference "$1/" "$2/" >/dev/null 2>&1 &&
-    [[ "$(exec_bits "$1")" == "$(exec_bits "$2")" ]] &&
-    outside_links_match "$1" "$2"
+  local bits_a bits_b
+  diff -r --no-dereference "$1/" "$2/" >/dev/null 2>&1 || return 1
+  bits_a="$(exec_bits "$1")" || return 1
+  bits_b="$(exec_bits "$2")" || return 1
+  [[ "$bits_a" == "$bits_b" ]] || return 1
+  links_agree "$1" "$2" && links_agree "$2" "$1"
 }
 
 link_one() {
@@ -79,8 +91,11 @@ link_one() {
   if [[ -L "$dest" ]]; then
     warn "'$dest' is a link to somewhere else; leaving it"
   elif [[ ! -e "$dest" ]]; then
-    ln -sT "$src" "$dest"
-    say "linked '$dest'"
+    if ln -sT "$src" "$dest"; then
+      say "linked '$dest'"
+    else
+      warn "could not link '$dest'; leaving it"
+    fi
   elif [[ -d "$dest" ]]; then
     if identical "$src" "$dest"; then
       # A private staging folder, so nothing already on disk can be overwritten.
@@ -88,14 +103,23 @@ link_one() {
       # $dest meanwhile makes ln fail instead of swallowing the link.
       local stage
       stage="$(mktemp -d "$dest.stage.XXXXXX")"
-      if mv -T "$dest" "$stage/copy" && ln -sT "$src" "$dest"; then
+      if ! mv -T "$dest" "$stage/copy"; then
+        # Nothing was staged, so the copy is still at $dest.
+        rmdir "$stage" 2>/dev/null || true
+        warn "could not move '$dest' aside; leaving it"
+      elif ln -sT "$src" "$dest"; then
         rm -rf "$stage"
         say "replaced the identical copy '$dest' with a link"
-      elif [[ ! -e "$dest" && ! -L "$dest" ]] && mv -T "$stage/copy" "$dest"; then
-        rmdir "$stage"
-        warn "could not link '$dest'; kept the copy"
       else
-        warn "could not link '$dest'; the copy is at '$stage/copy'"
+        # -n never overwrites something that arrived at $dest meanwhile; judge
+        # by whether the copy left staging, since mv's status for a skip varies.
+        mv -nT "$stage/copy" "$dest" 2>/dev/null || true
+        if [[ -e "$stage/copy" ]]; then
+          warn "could not link '$dest'; something else is there, the copy is at '$stage/copy'"
+        else
+          rmdir "$stage"
+          warn "could not link '$dest'; kept the copy"
+        fi
       fi
     else
       warn "'$dest' differs from '$src'; leaving it"

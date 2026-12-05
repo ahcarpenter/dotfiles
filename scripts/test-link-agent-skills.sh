@@ -140,6 +140,64 @@ unset -f ln
 [[ -f "$work/t3/skills/one/f" && ! -L "$work/t3/skills/one" ]] || fail "copy not restored after a failed link"
 [[ -z "$(find "$work/t3/skills" -maxdepth 1 -name '*.stage.*')" ]] || fail "staging left after a failed link"
 
+# If something arrives at the path during recovery, it is not overwritten and
+# the copy stays at the staged path the warning names.
+mkdir -p "$work/s4/one" "$work/t4/skills/one"
+printf 'x' >"$work/s4/one/f"; printf 'x' >"$work/t4/skills/one/f"
+# shellcheck disable=SC2329 # called by the linker through export -f
+ln() { mkdir "${@: -1}"; return 1; }
+export -f ln
+"$link" "$work/s4" "$work/t4/skills" >/dev/null 2>"$work/err4" || fail "recovery conflict did not exit 0"
+unset -f ln
+[[ -d "$work/t4/skills/one" && -z "$(ls -A "$work/t4/skills/one")" ]] || fail "folder that arrived during recovery was overwritten"
+staged="$(find "$work/t4/skills" -maxdepth 3 -path '*.stage.*/copy/f')"
+[[ -n "$staged" ]] || fail "copy was lost when recovery found the path taken"
+grep -q "the copy is at" "$work/err4" || fail "recovery conflict did not name where the copy is"
+
+# If the copy cannot be moved aside, it stays in place and nothing is left staged.
+mkdir -p "$work/s5/one" "$work/t5/skills/one"
+printf 'x' >"$work/s5/one/f"; printf 'x' >"$work/t5/skills/one/f"
+# shellcheck disable=SC2329 # called by the linker through export -f
+mv() { return 1; }
+export -f mv
+"$link" "$work/s5" "$work/t5/skills" >/dev/null 2>"$work/err5" || fail "failed move did not exit 0"
+unset -f mv
+[[ -f "$work/t5/skills/one/f" && ! -L "$work/t5/skills/one" ]] || fail "copy changed after a failed move"
+[[ -z "$(find "$work/t5/skills" -maxdepth 1 -name '*.stage.*')" ]] || fail "staging left after a failed move"
+grep -q "could not move" "$work/err5" || fail "failed move reported a staged copy that never existed"
+
+# A nested link that resolves inside the Claude copy but outside the shared
+# skill is a different skill, from either side.
+mkdir -p "$work/s6/two" "$work/t6/skills/two"
+echo a >"$work/s6/two/SKILL.md"; echo a >"$work/t6/skills/two/SKILL.md"
+echo out >"$work/s6/out.txt"
+ln -s ../out.txt "$work/s6/two/ref"; ln -s ../out.txt "$work/t6/skills/two/ref"
+echo mine >"$work/t6/out.txt"
+"$link" "$work/s6" "$work/t6/skills" >/dev/null 2>&1
+[[ -d "$work/t6/skills/two" && ! -L "$work/t6/skills/two" ]] || fail "copy whose outside link reaches another file was replaced"
+
+# The same link text can stay inside the Claude copy but leave the shared skill.
+mkdir -p "$work/x/shared/four" "$work/x/claude/four"
+echo a >"$work/x/shared/four/SKILL.md"; echo a >"$work/x/claude/four/SKILL.md"
+ln -s ../../claude/four/SKILL.md "$work/x/shared/four/ref"
+ln -s ../../claude/four/SKILL.md "$work/x/claude/four/ref"
+"$link" "$work/x/shared" "$work/x/claude" >/dev/null 2>&1
+[[ -d "$work/x/claude/four" && ! -L "$work/x/claude/four" ]] || fail "copy whose link only resolves inside itself was replaced"
+
+# A failed inventory is treated as different, never as a match. Each stub fails
+# one kind of scan only, so the other scan cannot hide the gap.
+for scan in perm link; do
+  case "$scan" in
+    perm) pattern='*-perm*' ;;
+    link) pattern='*-type l*' ;;
+  esac
+  mkdir -p "$work/s7$scan/three" "$work/t7$scan/skills/three"
+  echo a >"$work/s7$scan/three/SKILL.md"; echo a >"$work/t7$scan/skills/three/SKILL.md"
+  PATTERN="$pattern" bash -c 'find() { case "$*" in $PATTERN) return 1 ;; esac; command find "$@"; }; export -f find; exec "$0" "$@"' \
+    "$link" "$work/s7$scan" "$work/t7$scan/skills" >/dev/null 2>&1 || fail "failed $scan scan did not exit 0"
+  [[ -d "$work/t7$scan/skills/three" && ! -L "$work/t7$scan/skills/three" ]] || fail "copy was replaced although the $scan scan failed"
+done
+
 # A missing shared folder is not an error.
 "$link" "$work/none" "$work/x/skills" >/dev/null 2>&1 || fail "missing shared folder did not exit 0"
 
