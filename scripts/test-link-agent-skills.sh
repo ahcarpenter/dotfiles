@@ -132,6 +132,7 @@ ln -s real-agents "$work/agents-link"
 mkdir -p "$work/s3/one" "$work/t3/skills/one"
 printf 'x' >"$work/s3/one/f"; printf 'x' >"$work/t3/skills/one/f"
 # An exported function beats the linker's own PATH, so ln fails inside it.
+# shellcheck disable=SC2329 # called by the linker through export -f
 ln() { return 1; }
 export -f ln
 "$link" "$work/s3" "$work/t3/skills" >/dev/null 2>&1 || fail "failed link did not exit 0"
