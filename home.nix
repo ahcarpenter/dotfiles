@@ -107,9 +107,10 @@ in
 
   # ~/.agents/skills is the shared set. Each skill gets its own link (never the
   # whole folder, so Claude's synced/ stays Claude's), and identical copies are
-  # swapped for links. Differing copies are left alone with a warning.
+  # swapped for links. Differing copies are left alone with a warning. `run`
+  # keeps a dry activation from writing anything.
   home.activation.linkAgentSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    ${lib.getExe (pkgs.callPackage ./scripts/link-agent-skills.nix { })} \
+    run ${lib.getExe (pkgs.callPackage ./scripts/link-agent-skills.nix { })} \
       "$HOME/.agents/skills" "$HOME/.claude/skills" \
       ${lib.optionalString grokPicked ''"$HOME/.grok/skills"''}
   '';

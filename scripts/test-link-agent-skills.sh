@@ -32,9 +32,14 @@ echo "local edit" >>"$target/gamma/SKILL.md"
 ln -s "$shared/delta" "$target/delta"
 mkdir -p "$work/elsewhere"
 ln -s "$work/elsewhere" "$target/epsilon"
-# Claude-owned folders that must survive untouched.
-mkdir -p "$target/synced/abc" "$target/.trash/old"
-echo mine >"$target/synced/abc/SKILL.md"
+# Claude-owned folders that must survive untouched. synced is identical to the
+# shared one, so only the exclusion keeps it from being replaced.
+mkdir -p "$target/.trash/old" "$shared/synced/abc"
+echo mine >"$shared/synced/abc/SKILL.md"
+cp -r "$shared/synced" "$target/synced"
+# A leftover folder where a naive staging name would land.
+mkdir -p "$target/beta.replaced-by-link"
+echo keep >"$target/beta.replaced-by-link/file"
 
 "$link" "$shared" "$target" >"$work/out" 2>"$work/err" || fail "first run did not exit 0"
 
@@ -42,7 +47,8 @@ for s in alpha beta delta; do
   [[ -L "$target/$s" ]] || fail "$s is not a link"
   [[ "$(readlink -f "$target/$s")" == "$(readlink -f "$shared/$s")" ]] || fail "$s does not point at the shared skill"
 done
-[[ ! -e "$target/beta.replaced-by-link" ]] || fail "identical copy left behind"
+[[ "$(cat "$target/beta.replaced-by-link/file")" == keep ]] || fail "unrelated folder at the old staging name was lost"
+[[ -z "$(find "$target" -maxdepth 1 -name '*.stage.*')" ]] || fail "staging folder left behind"
 [[ -d "$target/gamma" && ! -L "$target/gamma" ]] || fail "differing copy was replaced"
 grep -q "local edit" "$target/gamma/SKILL.md" || fail "differing copy lost its edit"
 grep -q "differs" "$work/err" || fail "differing copy gave no warning"
@@ -52,6 +58,18 @@ grep -q "link to somewhere else" "$work/err" || fail "link elsewhere gave no war
 [[ ! -L "$target/synced" && -f "$target/synced/abc/SKILL.md" ]] || fail "synced was touched or linked"
 [[ -d "$target/.trash/old" ]] || fail ".trash was touched"
 [[ ! -e "$target/README.md" ]] || fail "a plain file was linked"
+
+# Copies that differ only in an executable bit or a nested link are kept.
+mkdir -p "$shared/zeta" "$shared/eta"
+echo run >"$shared/zeta/run.sh"; chmod 644 "$shared/zeta/run.sh"
+echo x >"$shared/eta/SKILL.md"; ln -s SKILL.md "$shared/eta/alias"
+cp -R "$shared/zeta" "$target/zeta"; chmod 755 "$target/zeta/run.sh"
+cp -R "$shared/eta" "$target/eta"; rm "$target/eta/alias"; ln -s elsewhere "$target/eta/alias"
+"$link" "$shared" "$target" >/dev/null 2>"$work/err2"
+for s in zeta eta; do
+  [[ -d "$target/$s" && ! -L "$target/$s" ]] || fail "$s copy with a local difference was replaced"
+done
+[[ -x "$target/zeta/run.sh" ]] || fail "executable bit lost"
 
 # A second run changes nothing.
 ls -la "$target" >"$work/before"
@@ -65,6 +83,26 @@ cmp -s "$work/before" "$work/after" || fail "second run changed the folder"
 for t in grok other; do
   [[ -L "$work/$t/skills/alpha" ]] || fail "$t did not get a link"
 done
+
+# A target folder that is a link to the shared folder is left intact.
+mkdir -p "$work/alias-home"
+ln -s "$shared" "$work/alias-home/skills"
+"$link" "$shared" "$work/alias-home/skills" >/dev/null 2>&1 || fail "aliased target did not exit 0"
+for s in alpha beta; do
+  [[ -f "$shared/$s/SKILL.md" && ! -L "$shared/$s" ]] || fail "aliased target turned shared $s into a link"
+done
+
+# A shared skill that links back to the target's real folder is not looped.
+mkdir -p "$work/s2" "$work/t2/skills/loop"
+echo real >"$work/t2/skills/loop/SKILL.md"
+ln -s "$work/t2/skills/loop" "$work/s2/loop"
+"$link" "$work/s2" "$work/t2/skills" >/dev/null 2>&1 || fail "back-link did not exit 0"
+[[ -f "$work/t2/skills/loop/SKILL.md" && ! -L "$work/t2/skills/loop" ]] || fail "back-linked skill became a loop"
+
+# A shared folder with no skills makes no link, not one named *.
+mkdir -p "$work/empty"
+"$link" "$work/empty" "$work/e/skills" >/dev/null 2>&1 || fail "empty shared folder did not exit 0"
+[[ -z "$(ls -A "$work/e/skills")" ]] || fail "empty shared folder produced entries"
 
 # A missing shared folder is not an error.
 "$link" "$work/none" "$work/x/skills" >/dev/null 2>&1 || fail "missing shared folder did not exit 0"

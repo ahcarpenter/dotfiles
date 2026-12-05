@@ -56,7 +56,7 @@
                 '';
             link-agent-skills =
               pkgs.runCommand "test-link-agent-skills"
-                { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.gnugrep ]; }
+                { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.findutils pkgs.gnugrep ]; }
                 ''
                   bash ${./scripts/test-link-agent-skills.sh} ${pkgs.lib.getExe linkSkills}
                   touch $out

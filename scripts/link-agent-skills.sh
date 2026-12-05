@@ -10,7 +10,8 @@
 # A missing entry becomes a link. A real folder identical to the shared skill is
 # swapped for a link. A link that already points at the shared skill is left as
 # is. Anything else (a differing copy, a link elsewhere, a file) is left alone
-# with a warning, so a local edit is never lost. Names starting with a dot, and
+# with a warning, so a local edit is never lost. A copy counts as identical only
+# if contents, nested links and executable bits all match. Names starting with a dot, and
 # synced, are never linked. A missing shared folder is not an error.
 set -euo pipefail
 
@@ -35,24 +36,47 @@ if [[ ! -d "$shared" ]]; then
 fi
 shared="$(cd "$shared" && pwd -P)"
 
+# Describes what diff -r cannot see: nested links and executable bits.
+manifest() {
+  (
+    cd "$1"
+    find . -type l -exec sh -c 'for f; do printf "L %s %s\n" "$f" "$(readlink "$f")"; done' _ {} +
+    find . -type f -perm -u+x -exec printf 'X %s\n' {} +
+  ) | sort
+}
+
+# True only when $2 holds nothing $1 lacks: same contents, links and exec bits.
+identical() {
+  diff -r --no-dereference "$1/" "$2/" >/dev/null 2>&1 &&
+    [[ "$(manifest "$1")" == "$(manifest "$2")" ]]
+}
+
 link_one() {
   local src="$1" dest="$2"
+  # Same object: already linked, or one folder is an alias of the other.
+  # Replacing it would turn the only copy into a link to itself.
+  if [[ -e "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
+    return 0
+  fi
   if [[ -L "$dest" ]]; then
-    if [[ "$(readlink -f "$dest" 2>/dev/null || true)" == "$(readlink -f "$src")" ]]; then
-      return 0
-    fi
     warn "'$dest' is a link to somewhere else; leaving it"
   elif [[ ! -e "$dest" ]]; then
-    ln -s "$src" "$dest"
+    ln -sn "$src" "$dest"
     say "linked '$dest'"
   elif [[ -d "$dest" ]]; then
-    if diff -r "$src" "$dest" >/dev/null 2>&1; then
-      # Move aside first so a failed link leaves the copy in place.
-      local aside="$dest.replaced-by-link"
-      mv "$dest" "$aside"
-      ln -s "$src" "$dest"
-      rm -rf "$aside"
-      say "replaced the identical copy '$dest' with a link"
+    if identical "$src" "$dest"; then
+      # A private staging folder, so nothing already on disk can be overwritten,
+      # and the copy goes back if linking fails.
+      local stage
+      stage="$(mktemp -d "$dest.stage.XXXXXX")"
+      if mv "$dest" "$stage/copy" && ln -sn "$src" "$dest"; then
+        rm -rf "$stage"
+        say "replaced the identical copy '$dest' with a link"
+      else
+        [[ -e "$dest" || -L "$dest" ]] || mv "$stage/copy" "$dest"
+        rmdir "$stage" 2>/dev/null || true
+        warn "could not link '$dest'; kept the copy"
+      fi
     else
       warn "'$dest' differs from '$src'; leaving it"
     fi
@@ -64,6 +88,7 @@ link_one() {
 for target in "$@"; do
   mkdir -p "$target"
   for src in "$shared"/*/; do
+    [[ -d "$src" ]] || continue
     src="${src%/}"
     name="$(basename "$src")"
     [[ "$name" == "synced" ]] && continue
