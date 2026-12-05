@@ -71,6 +71,17 @@ for s in zeta eta; do
 done
 [[ -x "$target/zeta/run.sh" ]] || fail "executable bit lost"
 
+# Group and other execute bits count too.
+mkdir -p "$shared/theta"; echo run >"$shared/theta/run.sh"; chmod 700 "$shared/theta/run.sh"
+cp -R "$shared/theta" "$target/theta"; chmod 701 "$target/theta/run.sh"
+# A relative link that leaves the skill resolves differently from the shared folder.
+echo one >"$work/agents/outside.txt"; echo one >"$work/claude/outside.txt"
+mkdir -p "$shared/iota"; ln -s ../../outside.txt "$shared/iota/ref"
+cp -R "$shared/iota" "$target/iota"
+"$link" "$shared" "$target" >/dev/null 2>&1
+[[ -d "$target/theta" && ! -L "$target/theta" ]] || fail "copy differing in another execute bit was replaced"
+[[ -d "$target/iota" && ! -L "$target/iota" ]] || fail "copy with an outside link resolving elsewhere was replaced"
+
 # A second run changes nothing.
 ls -la "$target" >"$work/before"
 "$link" "$shared" "$target" >"$work/out2" 2>/dev/null
@@ -92,6 +103,13 @@ for s in alpha beta; do
   [[ -f "$shared/$s/SKILL.md" && ! -L "$shared/$s" ]] || fail "aliased target turned shared $s into a link"
 done
 
+# On a case-insensitive disk a differently spelled target is the same folder.
+upper="$work/AGENTS/SKILLS"
+if [[ -d "$upper" ]]; then
+  "$link" "$shared" "$upper" >/dev/null 2>&1 || fail "differently spelled target did not exit 0"
+  [[ -f "$shared/alpha/SKILL.md" && ! -L "$shared/alpha" ]] || fail "differently spelled target turned shared alpha into a link"
+fi
+
 # A shared skill that links back to the target's real folder is not looped.
 mkdir -p "$work/s2" "$work/t2/skills/loop"
 echo real >"$work/t2/skills/loop/SKILL.md"
@@ -103,6 +121,20 @@ ln -s "$work/t2/skills/loop" "$work/s2/loop"
 mkdir -p "$work/empty"
 "$link" "$work/empty" "$work/e/skills" >/dev/null 2>&1 || fail "empty shared folder did not exit 0"
 [[ -z "$(ls -A "$work/e/skills")" ]] || fail "empty shared folder produced entries"
+
+# Generated links keep the shared path as given, not its resolved form.
+mkdir -p "$work/real-agents"; mkdir "$work/real-agents/skills" "$work/real-agents/skills/one"
+ln -s real-agents "$work/agents-link"
+"$link" "$work/agents-link/skills" "$work/stable/skills" >/dev/null 2>&1
+[[ "$(readlink "$work/stable/skills/one")" == "$work/agents-link/skills/one" ]] || fail "link did not keep the shared path as given"
+
+# If linking fails, the identical copy is put back and nothing is left staged.
+mkdir -p "$work/s3/one" "$work/t3/skills/one" "$work/failbin"
+printf 'x' >"$work/s3/one/f"; printf 'x' >"$work/t3/skills/one/f"
+printf '#!/bin/sh\nexit 1\n' >"$work/failbin/ln"; chmod +x "$work/failbin/ln"
+PATH="$work/failbin:$PATH" "$link" "$work/s3" "$work/t3/skills" >/dev/null 2>&1 || fail "failed link did not exit 0"
+[[ -f "$work/t3/skills/one/f" && ! -L "$work/t3/skills/one" ]] || fail "copy not restored after a failed link"
+[[ -z "$(find "$work/t3/skills" -maxdepth 1 -name '*.stage.*')" ]] || fail "staging left after a failed link"
 
 # A missing shared folder is not an error.
 "$link" "$work/none" "$work/x/skills" >/dev/null 2>&1 || fail "missing shared folder did not exit 0"

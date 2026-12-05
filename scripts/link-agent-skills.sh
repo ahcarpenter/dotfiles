@@ -34,48 +34,68 @@ warn() {
 if [[ ! -d "$shared" ]]; then
   exit 0
 fi
-shared="$(cd "$shared" && pwd -P)"
+# Logical path: generated links keep the path as given, through any link in it.
+shared="$(cd "$shared" && pwd)"
 
-# Describes what diff -r cannot see: nested links and executable bits.
-manifest() {
+# Executable bits of every kind (owner, group, other), which diff -r ignores.
+exec_bits() {
   (
     cd "$1"
-    find . -type l -exec sh -c 'for f; do printf "L %s %s\n" "$f" "$(readlink "$f")"; done' _ {} +
-    find . -type f -perm -u+x -exec printf 'X %s\n' {} +
+    for bit in 100 010 001; do
+      find . -type f -perm -"$bit" -exec printf '%s %s\n' "$bit" {} +
+    done
   ) | sort
 }
 
-# True only when $2 holds nothing $1 lacks: same contents, links and exec bits.
+# A relative link that leaves the skill points somewhere else once the copy is
+# a link in the shared folder, so it must reach the same file from both places.
+outside_links_match() {
+  local src="$1" dest="$2" root f res
+  root="$(readlink -f "$dest")"
+  while IFS= read -r -d '' f; do
+    res="$(readlink -f "$dest/$f")"
+    case "$res" in
+      "$root"/*) ;;
+      *) [[ "$dest/$f" -ef "$src/$f" ]] || return 1 ;;
+    esac
+  done < <(cd "$dest" && find . -type l -print0)
+}
+
+# True only when $2 holds nothing $1 lacks. diff -r --no-dereference compares
+# contents and the text of nested links.
 identical() {
   diff -r --no-dereference "$1/" "$2/" >/dev/null 2>&1 &&
-    [[ "$(manifest "$1")" == "$(manifest "$2")" ]]
+    [[ "$(exec_bits "$1")" == "$(exec_bits "$2")" ]] &&
+    outside_links_match "$1" "$2"
 }
 
 link_one() {
   local src="$1" dest="$2"
-  # Same object: already linked, or one folder is an alias of the other.
-  # Replacing it would turn the only copy into a link to itself.
-  if [[ -e "$dest" && "$(readlink -f "$dest")" == "$(readlink -f "$src")" ]]; then
+  # Same device and inode, not same spelling: on a case-insensitive disk two
+  # names can be one folder, and replacing it would link it to itself.
+  if [[ -e "$dest" && "$dest" -ef "$src" ]]; then
     return 0
   fi
   if [[ -L "$dest" ]]; then
     warn "'$dest' is a link to somewhere else; leaving it"
   elif [[ ! -e "$dest" ]]; then
-    ln -sn "$src" "$dest"
+    ln -sT "$src" "$dest"
     say "linked '$dest'"
   elif [[ -d "$dest" ]]; then
     if identical "$src" "$dest"; then
-      # A private staging folder, so nothing already on disk can be overwritten,
-      # and the copy goes back if linking fails.
+      # A private staging folder, so nothing already on disk can be overwritten.
+      # -T makes both calls address the exact path: a folder that appears at
+      # $dest meanwhile makes ln fail instead of swallowing the link.
       local stage
       stage="$(mktemp -d "$dest.stage.XXXXXX")"
-      if mv "$dest" "$stage/copy" && ln -sn "$src" "$dest"; then
+      if mv -T "$dest" "$stage/copy" && ln -sT "$src" "$dest"; then
         rm -rf "$stage"
         say "replaced the identical copy '$dest' with a link"
-      else
-        [[ -e "$dest" || -L "$dest" ]] || mv "$stage/copy" "$dest"
-        rmdir "$stage" 2>/dev/null || true
+      elif [[ ! -e "$dest" && ! -L "$dest" ]] && mv -T "$stage/copy" "$dest"; then
+        rmdir "$stage"
         warn "could not link '$dest'; kept the copy"
+      else
+        warn "could not link '$dest'; the copy is at '$stage/copy'"
       fi
     else
       warn "'$dest' differs from '$src'; leaving it"
