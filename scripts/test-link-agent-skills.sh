@@ -129,10 +129,13 @@ ln -s real-agents "$work/agents-link"
 [[ "$(readlink "$work/stable/skills/one")" == "$work/agents-link/skills/one" ]] || fail "link did not keep the shared path as given"
 
 # If linking fails, the identical copy is put back and nothing is left staged.
-mkdir -p "$work/s3/one" "$work/t3/skills/one" "$work/failbin"
+mkdir -p "$work/s3/one" "$work/t3/skills/one"
 printf 'x' >"$work/s3/one/f"; printf 'x' >"$work/t3/skills/one/f"
-printf '#!/bin/sh\nexit 1\n' >"$work/failbin/ln"; chmod +x "$work/failbin/ln"
-PATH="$work/failbin:$PATH" "$link" "$work/s3" "$work/t3/skills" >/dev/null 2>&1 || fail "failed link did not exit 0"
+# An exported function beats the linker's own PATH, so ln fails inside it.
+ln() { return 1; }
+export -f ln
+"$link" "$work/s3" "$work/t3/skills" >/dev/null 2>&1 || fail "failed link did not exit 0"
+unset -f ln
 [[ -f "$work/t3/skills/one/f" && ! -L "$work/t3/skills/one" ]] || fail "copy not restored after a failed link"
 [[ -z "$(find "$work/t3/skills" -maxdepth 1 -name '*.stage.*')" ]] || fail "staging left after a failed link"
 
