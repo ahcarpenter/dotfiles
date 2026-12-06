@@ -152,7 +152,7 @@ If you don't use it, just remove it from `brews` in your copy.
 - The `cc` and `co` shell aliases in `home.nix` are high-agency shortcuts: `claude --dangerously-skip-permissions` and `codex --full-auto`.
   They're convenient for me, but know what they do before you use them.
 - `home/.claude/settings.json` makes the same high-agency choices for Claude Code: auto permission mode by default, no prompt before bypass-permissions mode, and the Fable model.
-  Its `SessionStart` hooks run `gh-axi`, `chrome-devtools-axi` and `lavish-axi`, which this repo doesn't install.
+  Its `SessionStart` hooks run `gh-axi` and `lavish-axi`, which this repo doesn't install.
   Its `env` turns off Claude Code's self-updater, so the `claude-code@latest` Homebrew cask is the only install, while plugin marketplaces still auto-update.
   Nothing upgrades Claude Code automatically: it updates only when I run `/usr/local/bin/brew upgrade --cask claude-code@latest` myself, which goes through Automic Vault and asks for my approval.
   A switch only adds the keys your settings lack, so edit that file first if you don't want these.
