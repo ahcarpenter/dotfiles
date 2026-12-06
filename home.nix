@@ -2,6 +2,10 @@
 
 let
   dotfiles = "${config.home.homeDirectory}/.dotfiles";
+  # Agents that get ~/.agents/skills linked in and home/AGENTS.md as their home
+  # instruction file. Claude and Codex are picked; Codex reads ~/.agents/skills
+  # itself, so only Claude needs skill links. Set to true to add Grok.
+  grokPicked = false;
 in
 
 {
@@ -88,6 +92,9 @@ in
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
   home.file.".codex/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
+  home.file.".grok/AGENTS.md" = lib.mkIf grokPicked {
+    source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/AGENTS.md";
+  };
 
   # Claude Code writes to its own settings, so it isn't linked: each rebuild
   # adds only the repo keys the live file lacks, after backing it up.
@@ -96,5 +103,15 @@ in
   home.activation.mergeClaudeSettings = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
     ${lib.getExe (pkgs.callPackage ./scripts/merge-claude-settings.nix { })} \
       ${./home/.claude/settings.json} "$HOME/.claude/settings.json"
+  '';
+
+  # ~/.agents/skills is the shared set. Each skill gets its own link (never the
+  # whole folder, so Claude's synced/ stays Claude's), and identical copies are
+  # swapped for links. Differing copies are left alone with a warning. `run`
+  # keeps a dry activation from writing anything.
+  home.activation.linkAgentSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run ${lib.getExe (pkgs.callPackage ./scripts/link-agent-skills.nix { })} \
+      "$HOME/.agents/skills" "$HOME/.claude/skills" \
+      ${lib.optionalString grokPicked ''"$HOME/.grok/skills"''}
   '';
 }

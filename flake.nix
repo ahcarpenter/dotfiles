@@ -43,6 +43,7 @@
           pkgs = self.darwinConfigurations."mac".pkgs;
           merge = pkgs.callPackage ./scripts/merge-claude-settings.nix { };
           brewSync = pkgs.callPackage ./scripts/brew-sync.nix { };
+          linkSkills = pkgs.callPackage ./scripts/link-agent-skills.nix { };
         in
         {
           ${pkgs.stdenv.hostPlatform.system} = {
@@ -51,6 +52,13 @@
                 { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep ]; }
                 ''
                   bash ${./scripts/test-merge-claude-settings.sh} ${pkgs.lib.getExe merge}
+                  touch $out
+                '';
+            link-agent-skills =
+              pkgs.runCommand "test-link-agent-skills"
+                { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.findutils pkgs.gnugrep ]; }
+                ''
+                  bash ${./scripts/test-link-agent-skills.sh} ${pkgs.lib.getExe linkSkills}
                   touch $out
                 '';
             brew-sync =

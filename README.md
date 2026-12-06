@@ -145,6 +145,10 @@ If you don't use it, just remove it from `brews` in your copy.
 
 - `home/AGENTS.md` is my personal agent policy, and `home.nix` installs it for Claude, and Codex.
   If you clone this repo, you'd silently inherit my agent instructions - edit or delete `home/AGENTS.md` if you don't want that.
+- On each switch, `link-agent-skills` links every skill in `~/.agents/skills` into `~/.claude/skills`, one link per skill, so Claude sees the same skills as other agents.
+  It swaps identical copies (same contents, nested links and executable bits) for links and leaves differing copies, links pointing elsewhere, `synced/` and `.trash/` alone, warning about the ones it skips; it never moves them aside with Home Manager's `.backup` suffix.
+  A skill added to `~/.agents/skills` later gets its link on the next `./rebuild.sh`; edits to a skill that is already linked show up at once.
+  Grok is off; set `grokPicked` in `home.nix` to add `~/.grok/skills` and its `AGENTS.md`.
 - The `cc` and `co` shell aliases in `home.nix` are high-agency shortcuts: `claude --dangerously-skip-permissions` and `codex --full-auto`.
   They're convenient for me, but know what they do before you use them.
 - `home/.claude/settings.json` makes the same high-agency choices for Claude Code: auto permission mode by default, no prompt before bypass-permissions mode, and the Fable model.
@@ -163,7 +167,7 @@ If you don't use it, just remove it from `brews` in your copy.
   Run this every time you make a change.
 - `home/` - the actual config files that get symlinked into place (except `home/.claude/settings.json`, which is merged in; see "Safe reruns"); the sections below explain the shared symlink model and Pi's narrower selective setup.
 - `pkgs/` - OpenSuperWhisper, which isn't in nixpkgs, packaged from its signed release.
-- `scripts/` - the Claude Code settings merge that runs on each switch, `brew-sync` for hardened Homebrew, and their tests (run by `nix flake check`).
+- `scripts/` - the Claude Code settings merge and the agent skill linker that run on each switch, `brew-sync` for hardened Homebrew, and their tests (run by `nix flake check`).
 
 ## How the symlinks work
 
