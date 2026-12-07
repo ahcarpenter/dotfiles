@@ -22,7 +22,6 @@
   "agentPushNotifEnabled": true,
   "idleCompaction": false,
   "env": {
-    "DISABLE_AUTOUPDATER": "1",
     "FORCE_AUTOUPDATE_PLUGINS": "1"
   }
 }

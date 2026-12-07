@@ -103,9 +103,5 @@ in
       "mosh"
       "moshi-hook"
     ];
-    # Only command-line casks: hardened Homebrew refuses app casks.
-    casks = [
-      "claude-code@latest"
-    ];
   };
 }
