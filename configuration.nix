@@ -94,14 +94,12 @@ in
     onActivation.cleanup = "none";  # install what's listed, leave everything else alone
     onActivation.autoUpdate = true;
     taps = [
-      { name = "rjyo/moshi"; trusted = true; }
       { name = "automic-vault/isotopes"; trusted = true; }
     ];
     brews = [
       "herdr"
       "tailscale"
       "mosh"
-      "moshi-hook"
     ];
   };
 }
